@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AudioPlayer from "./components/AudioPlayer.jsx";
+import EmailUpdates from "./components/EmailUpdates.jsx";
 import JaapWheel from "./components/JaapWheel.jsx";
 import Leaderboard from "./components/Leaderboard.jsx";
+import { SsaLogo, ThemeSwitch, storage, useTheme } from "./components/shared.jsx";
 import {
   PATHS,
   MAX_JAAPS_PER_WRITE,
@@ -49,23 +51,6 @@ const withTimeout = (promise, ms, message) =>
 /* ------------------------------------------------------------------ */
 /* Storage                                                             */
 /* ------------------------------------------------------------------ */
-
-const storage = {
-  get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null; // storage unavailable (private mode, etc.)
-    }
-  },
-  set(key, value) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      /* storage unavailable */
-    }
-  },
-};
 
 /** "First Last" (or just "First"), trimmed and single-spaced. */
 const toDisplayName = (firstName, lastName) => cleanName(`${firstName} ${lastName}`);
@@ -212,45 +197,6 @@ function usePulse(durationMs = PULSE_MS) {
   return [active, trigger];
 }
 
-const THEME_STORAGE_KEY = "jaap.theme";
-const THEME_COLORS = { light: "#FAF7F2", dark: "#22170f" };
-const darkQuery = () => window.matchMedia("(prefers-color-scheme: dark)");
-
-/**
- * Light/dark theme. Follows the system setting until the user flips the
- * switch; after that their choice is saved. index.html applies the same logic
- * before first paint, so there's no flash on load.
- */
-function useTheme() {
-  const [saved, setSaved] = useState(() => {
-    const v = storage.get(THEME_STORAGE_KEY);
-    return v === "light" || v === "dark" ? v : null;
-  });
-  const [systemDark, setSystemDark] = useState(() => darkQuery().matches);
-
-  useEffect(() => {
-    const mq = darkQuery();
-    const onChange = (e) => setSystemDark(e.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-
-  const theme = saved ?? (systemDark ? "dark" : "light");
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[theme]);
-  }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    const next = theme === "dark" ? "light" : "dark";
-    storage.set(THEME_STORAGE_KEY, next);
-    setSaved(next);
-  }, [theme]);
-
-  return { theme, toggleTheme };
-}
-
 /* ------------------------------------------------------------------ */
 /* Components                                                          */
 /* ------------------------------------------------------------------ */
@@ -270,48 +216,6 @@ function Header({ status, theme, onToggleTheme }) {
       <h1 className="text-2xl font-semibold text-stone-800 dark:text-stone-100">Jaap Counter</h1>
       <SyncBadge status={status} />
     </header>
-  );
-}
-
-function ThemeSwitch({ theme, onToggle }) {
-  const isDark = theme === "dark";
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={isDark}
-      aria-label="Dark mode"
-      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      onClick={onToggle}
-      className="relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-stone-700 dark:bg-stone-800"
-    >
-      <span
-        aria-hidden="true"
-        className={[
-          "flex size-5.5 items-center justify-center rounded-full shadow transition-transform",
-          isDark ? "translate-x-6.5 bg-stone-950 text-amber-400" : "translate-x-0.5 bg-white text-amber-600 dark:bg-stone-800 dark:text-amber-500",
-        ].join(" ")}
-      >
-        {isDark ? <MoonIcon /> : <SunIcon />}
-      </span>
-    </button>
-  );
-}
-
-function SunIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-    </svg>
-  );
-}
-
-function MoonIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5">
-      <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
-    </svg>
   );
 }
 
@@ -693,13 +597,6 @@ function BulkAdd({ onAdd }) {
   );
 }
 
-const LOGO_URL = `${import.meta.env.BASE_URL}icon-192.png`;
-
-/** SFU SSA logo (black art in a white circle), same in both themes. */
-function SsaLogo({ className = "" }) {
-  return <img src={LOGO_URL} alt="SFU SSA logo" width={192} height={192} className={className} />;
-}
-
 function Footer() {
   return (
     <footer className="mt-auto flex flex-col items-center gap-2 pt-4 text-center text-xs text-stone-400 dark:text-stone-500">
@@ -708,6 +605,9 @@ function Footer() {
         Brought to you by{" "}
         <span className="font-semibold text-amber-700 dark:text-amber-400">SFU SSA</span>
       </p>
+      <a href={`${import.meta.env.BASE_URL}admin.html`} className="hover:text-stone-600 hover:underline dark:hover:text-stone-300">
+        Admin
+      </a>
     </footer>
   );
 }
@@ -821,6 +721,8 @@ export default function App() {
           currentNameKey={nameKey}
           loading={Boolean(db) && !live.usersLoaded}
         />
+
+        <EmailUpdates nameKey={nameKey} />
 
         <Footer />
       </main>

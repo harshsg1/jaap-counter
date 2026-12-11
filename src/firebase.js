@@ -5,8 +5,10 @@ import {
   increment,
   onValue,
   ref,
+  remove,
   runTransaction,
   serverTimestamp,
+  set,
   update,
 } from "firebase/database";
 
@@ -30,7 +32,9 @@ const firebaseConfig = {
 // (sets VITE_FIREBASE_EMULATOR=true and expects `npm run emulator` running).
 const USE_EMULATOR = import.meta.env.VITE_FIREBASE_EMULATOR === "true";
 const EMULATOR_HOST = "127.0.0.1";
-const EMULATOR_PORT = 9000;
+const EMULATOR_PORT = Number(import.meta.env.VITE_EMULATOR_DB_PORT) || 9000;
+const AUTH_EMULATOR_PORT = Number(import.meta.env.VITE_EMULATOR_AUTH_PORT) || 9099;
+export const AUTH_EMULATOR_URL = USE_EMULATOR ? `http://${EMULATOR_HOST}:${AUTH_EMULATOR_PORT}` : null;
 
 export const isFirebaseConfigured =
   USE_EMULATOR || !Object.values(firebaseConfig).some((v) => v.includes("YOUR_"));
@@ -39,22 +43,32 @@ export const PATHS = {
   globalCount: "globalCount",
   users: "users",
   connected: ".info/connected",
+  goal: "settings/goal",
+  admins: "admins",
+  subscriptions: "subscriptions",
 };
 
-function createDb() {
+function createApp() {
   if (!isFirebaseConfigured) return null;
-
   if (USE_EMULATOR) {
-    const app = initializeApp({
+    return initializeApp({
       projectId: "demo-jaap-counter",
+      apiKey: "demo-key",
+      authDomain: "demo-jaap-counter.firebaseapp.com",
       databaseURL: `http://${EMULATOR_HOST}:${EMULATOR_PORT}?ns=demo-jaap-counter-default-rtdb`,
     });
-    const database = getDatabase(app);
-    connectDatabaseEmulator(database, EMULATOR_HOST, EMULATOR_PORT);
-    return database;
   }
+  return initializeApp(firebaseConfig);
+}
 
-  return getDatabase(initializeApp(firebaseConfig));
+/** Firebase app, shared with firebase-auth.js (admin page only). */
+export const app = createApp();
+
+function createDb() {
+  if (!app) return null;
+  const database = getDatabase(app);
+  if (USE_EMULATOR) connectDatabaseEmulator(database, EMULATOR_HOST, EMULATOR_PORT);
+  return database;
 }
 
 /** Realtime Database instance, or `null` until the config above is filled in. */
@@ -117,3 +131,56 @@ export function addJaapToDb(nameKey, displayName, affiliation, amount = 1) {
 export function subscribe(path, onData, onError) {
   return onValue(ref(db, path), (snap) => onData(snap.val()), onError);
 }
+
+/* ------------------------------------------------------------------ */
+/* Admin sign-in and settings                                          */
+/* ------------------------------------------------------------------ */
+
+/** Admin list key for an email: lowercase, with "." → "," (keys can't hold dots). */
+export const toEmailKey = (email) => email.trim().toLowerCase().replaceAll(".", ",");
+export const fromEmailKey = (key) => key.replaceAll(",", ".");
+
+/** Set the community goal, or clear it with `null`. Admins only (rules). */
+export const setGoal = (goal) =>
+  goal === null ? remove(ref(db, PATHS.goal)) : set(ref(db, PATHS.goal), goal);
+
+export const addAdmin = (email) => set(ref(db, `${PATHS.admins}/${toEmailKey(email)}`), true);
+export const removeAdmin = (emailKey) => remove(ref(db, `${PATHS.admins}/${emailKey}`));
+
+/* ------------------------------------------------------------------ */
+/* Email update subscriptions                                          */
+/* ------------------------------------------------------------------ */
+
+/** How often subscribers can get an overview, in days. Must match the rules. */
+export const EMAIL_FREQUENCIES = [
+  { days: 1, label: "Daily" },
+  { days: 3, label: "Every 3 days" },
+  { days: 7, label: "Weekly" },
+];
+
+/**
+ * Random, unguessable subscription id. Subscriptions are private (nobody can
+ * list them), so knowing the id is what lets this device change or cancel it.
+ */
+export function newSubscriptionId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function createSubscription(id, { email, frequency, nameKey }) {
+  return set(ref(db, `${PATHS.subscriptions}/${id}`), {
+    email,
+    frequency,
+    ...(nameKey ? { nameKey } : {}),
+    createdAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Change an existing subscription. Rejects if it no longer exists (e.g. it
+ * was cancelled from an email's unsubscribe link), because the rules need
+ * the email and createdAt fields that only a full record has.
+ */
+export const updateSubscription = (id, changes) => update(ref(db, `${PATHS.subscriptions}/${id}`), changes);
+
+export const deleteSubscription = (id) => remove(ref(db, `${PATHS.subscriptions}/${id}`));

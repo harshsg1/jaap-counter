@@ -14,6 +14,45 @@
       ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_-]{1,64}$/)"
     },
 
+    "admins": {
+      ".read": "auth != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() == true",
+      "$emailKey": {
+        ".write": "auth != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() == true",
+        ".validate": "$emailKey.matches(/^[a-z0-9_+%,-]+@[a-z0-9,-]+$/) && $emailKey.length <= 100 && newData.val() == true"
+      }
+    },
+
+    "settings": {
+      ".read": true,
+      "goal": {
+        ".write": "auth != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() == true",
+        ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000000000 && newData.val() % 1 == 0"
+      }
+    },
+
+    "subscriptions": {
+      ".read": "auth != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() == true",
+      "$subId": {
+        ".write": true,
+        ".validate": "$subId.matches(/^[A-Za-z0-9_-]{20,40}$/) && newData.hasChildren(['email', 'frequency', 'createdAt'])",
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 100 && newData.val().matches(/^[^@ ]+@[^@ ]+[.][^@ .]+$/)"
+        },
+        "frequency": {
+          ".validate": "newData.isNumber() && (newData.val() == 1 || newData.val() == 3 || newData.val() == 7)"
+        },
+        "nameKey": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_-]{1,64}$/)"
+        },
+        "createdAt": {
+          ".validate": "data.exists() ? newData.val() == data.val() : newData.val() == now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+
     "users": {
       ".read": true,
 

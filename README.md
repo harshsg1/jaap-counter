@@ -33,3 +33,13 @@ npm run dev:emulator
 
 Every push to `main` builds the site and publishes it to GitHub Pages
 (`.github/workflows/deploy.yml`).
+
+## Admin dashboard and email updates
+
+- **Admin dashboard:** `admin.html` (linked as "Admin" in the footer). Admins sign
+  in with Google to set the goal and manage the admin list. Access is enforced by
+  the database rules, not by the page.
+- **Email updates:** visitors can opt in from the "Email updates" card (daily,
+  every 3 days or weekly). Admins get a fuller daily report. Both are sent by a
+  Google Apps Script. See [scripts/daily-email/README.md](scripts/daily-email/README.md)
+  for the one-time Firebase and Google Sheet setup.

@@ -96,14 +96,12 @@ function LeaderboardRow({ rank, entry }) {
       </td>
       <td className="py-2.5 pr-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate" title={affiliation ? `${name} · ${affiliation}` : name}>
-            {name}
-          </span>
-          {affiliation && (
-            <span className="shrink-0 text-xs font-normal text-stone-400 dark:text-stone-400">
-              {affiliation}
-            </span>
-          )}
+          <div className="min-w-0" title={affiliation ? `${name} · ${affiliation}` : name}>
+            <div className="truncate">{name}</div>
+            {affiliation && (
+              <div className="truncate text-xs font-normal text-stone-400 dark:text-stone-400">{affiliation}</div>
+            )}
+          </div>
           {isCurrentUser && (
             <span className="shrink-0 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
               You

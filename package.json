@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "emulator": "firebase emulators:start --only database --project demo-jaap-counter",
+    "emulator": "firebase emulators:start --only database,auth --project demo-jaap-counter",
     "dev:emulator": "VITE_FIREBASE_EMULATOR=true vite"
   },
   "dependencies": {
