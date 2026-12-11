@@ -234,7 +234,7 @@ function Header({ status, theme, onToggleTheme }) {
         <ThemeSwitch theme={theme} onToggle={onToggleTheme} />
       </div>
       <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600 dark:text-amber-500">
-        Collaborative
+        BC SSA<span className="normal-case">s</span>
       </p>
       <h1 className="text-2xl font-semibold text-stone-800 dark:text-stone-100">Jaap Counter</h1>
       <SyncBadge status={status} />
@@ -498,6 +498,15 @@ function JaapButton({ onTap, pulsing }) {
   );
 }
 
+function Footer() {
+  return (
+    <footer className="mt-auto pt-4 text-center text-xs text-stone-400 dark:text-stone-500">
+      Brought to you by{" "}
+      <span className="font-semibold text-amber-700 dark:text-amber-400">SFU SSA</span>
+    </footer>
+  );
+}
+
 function Hint() {
   return (
     <p className="text-center text-sm text-stone-500 dark:text-stone-400">
@@ -600,6 +609,8 @@ export default function App() {
           currentNameKey={nameKey}
           loading={Boolean(db) && !live.usersLoaded}
         />
+
+        <Footer />
       </main>
 
       {promptOpen && (
