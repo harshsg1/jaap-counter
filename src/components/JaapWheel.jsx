@@ -18,6 +18,8 @@ const TICK_DEG = 30;
 
 // iPhone Safari has no Vibration API, but since iOS 18 toggling a native
 // <input type="checkbox" switch> plays a system haptic. Keep one hidden.
+// iOS only allows this during a tap or finger lift, never mid-slide, so on
+// iPhone the wheel buzzes once on lift after a counted jaap.
 let iosSwitchLabel = null;
 function iosHapticTap() {
   if (typeof document === "undefined") return;
@@ -36,14 +38,11 @@ function iosHapticTap() {
   iosSwitchLabel.click();
 }
 
-/** Light tick while turning, or a firmer pulse when a jaap completes. */
+const canVibrate = typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+
+/** Android etc.: light tick while turning, or a firmer pulse per jaap. */
 function haptic(kind) {
-  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(kind === "complete" ? [30, 40, 30] : 6);
-  } else {
-    iosHapticTap();
-    if (kind === "complete") setTimeout(iosHapticTap, 70);
-  }
+  if (canVibrate) navigator.vibrate(kind === "complete" ? [30, 40, 30] : 6);
 }
 
 /** Pointer angle around the wheel centre: 0° at the top, clockwise. */
@@ -62,7 +61,7 @@ function angleOf(e, el) {
  */
 export default function JaapWheel({ onComplete, pulsing = false }) {
   const svgRef = useRef(null);
-  const dragRef = useRef(null); // { lastAngle, degrees, lastTick }
+  const dragRef = useRef(null); // { lastAngle, degrees, lastTick, counted }
   const [degrees, setDegrees] = useState(0); // 0–360 progress of current turn
   const [dragging, setDragging] = useState(false);
 
@@ -73,7 +72,7 @@ export default function JaapWheel({ onComplete, pulsing = false }) {
     } catch {
       /* pointer already gone */
     }
-    dragRef.current = { lastAngle: angleOf(e, svgRef.current), degrees: 0, lastTick: 0 };
+    dragRef.current = { lastAngle: angleOf(e, svgRef.current), degrees: 0, lastTick: 0, counted: false };
     haptic("tick");
     setDragging(true);
   };
@@ -98,12 +97,19 @@ export default function JaapWheel({ onComplete, pulsing = false }) {
     }
     const tick = Math.floor(drag.degrees / TICK_DEG);
     if (completed) {
+      drag.counted = true;
       haptic("complete");
     } else if (tick > drag.lastTick) {
       haptic("tick"); // only when moving forward past a notch
     }
     drag.lastTick = tick;
     setDegrees(drag.degrees);
+  };
+
+  // Finger lift: the one moment iPhone allows a haptic.
+  const liftDrag = () => {
+    if (!canVibrate && dragRef.current?.counted) iosHapticTap();
+    endDrag();
   };
 
   const endDrag = () => {
@@ -179,7 +185,7 @@ export default function JaapWheel({ onComplete, pulsing = false }) {
             className={dragging ? "cursor-grabbing" : "cursor-grab"}
             onPointerDown={startDrag}
             onPointerMove={moveDrag}
-            onPointerUp={endDrag}
+            onPointerUp={liftDrag}
             onPointerCancel={endDrag}
             data-testid="jaap-wheel-knob"
           />
