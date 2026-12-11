@@ -184,26 +184,110 @@ function usePulse(durationMs = PULSE_MS) {
   return [active, trigger];
 }
 
+const THEME_STORAGE_KEY = "jaap.theme";
+const THEME_COLORS = { light: "#FAF7F2", dark: "#0c0a09" };
+const darkQuery = () => window.matchMedia("(prefers-color-scheme: dark)");
+
+/**
+ * Light/dark theme. Follows the system setting until the user flips the
+ * switch; after that their choice is saved. index.html applies the same logic
+ * before first paint, so there's no flash on load.
+ */
+function useTheme() {
+  const [saved, setSaved] = useState(() => {
+    const v = storage.get(THEME_STORAGE_KEY);
+    return v === "light" || v === "dark" ? v : null;
+  });
+  const [systemDark, setSystemDark] = useState(() => darkQuery().matches);
+
+  useEffect(() => {
+    const mq = darkQuery();
+    const onChange = (e) => setSystemDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const theme = saved ?? (systemDark ? "dark" : "light");
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[theme]);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    const next = theme === "dark" ? "light" : "dark";
+    storage.set(THEME_STORAGE_KEY, next);
+    setSaved(next);
+  }, [theme]);
+
+  return { theme, toggleTheme };
+}
+
 /* ------------------------------------------------------------------ */
 /* Components                                                          */
 /* ------------------------------------------------------------------ */
 
-function Header({ status }) {
+function Header({ status, theme, onToggleTheme }) {
   return (
-    <header className="flex flex-col items-center gap-2 text-center">
-      <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600">
+    <header className="relative flex flex-col items-center gap-2 text-center">
+      <div className="absolute right-0 top-0">
+        <ThemeSwitch theme={theme} onToggle={onToggleTheme} />
+      </div>
+      <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600 dark:text-amber-500">
         Collaborative
       </p>
-      <h1 className="text-2xl font-semibold text-stone-800">Jaap Counter</h1>
+      <h1 className="text-2xl font-semibold text-stone-800 dark:text-stone-100">Jaap Counter</h1>
       <SyncBadge status={status} />
     </header>
   );
 }
 
+function ThemeSwitch({ theme, onToggle }) {
+  const isDark = theme === "dark";
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isDark}
+      aria-label="Dark mode"
+      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      onClick={onToggle}
+      className="relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-stone-700 dark:bg-stone-800"
+    >
+      <span
+        aria-hidden="true"
+        className={[
+          "flex size-5.5 items-center justify-center rounded-full shadow transition-transform",
+          isDark ? "translate-x-6.5 bg-stone-950 text-amber-400" : "translate-x-0.5 bg-white text-amber-600 dark:bg-stone-800 dark:text-amber-500",
+        ].join(" ")}
+      >
+        {isDark ? <MoonIcon /> : <SunIcon />}
+      </span>
+    </button>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-3.5">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
+    </svg>
+  );
+}
+
 const SYNC_STYLES = {
-  live: { label: "Live Synced", dot: "bg-emerald-500", text: "text-emerald-700" },
-  connecting: { label: "Connecting…", dot: "bg-amber-400 animate-pulse", text: "text-stone-500" },
-  offline: { label: "Not connected", dot: "bg-stone-300", text: "text-stone-500" },
+  live: { label: "Live Synced", dot: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400" },
+  connecting: { label: "Connecting…", dot: "bg-amber-400 animate-pulse", text: "text-stone-500 dark:text-stone-400" },
+  offline: { label: "Not connected", dot: "bg-stone-300 dark:bg-stone-600", text: "text-stone-500 dark:text-stone-400" },
 };
 
 function SyncBadge({ status }) {
@@ -211,7 +295,7 @@ function SyncBadge({ status }) {
   return (
     <span
       role="status"
-      className={`inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white/70 px-2.5 py-1 text-xs font-medium ${s.text}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white/70 px-2.5 py-1 text-xs font-medium ${s.text} dark:border-stone-700 dark:bg-stone-900/70`}
     >
       <span aria-hidden="true" className={`size-1.5 rounded-full ${s.dot}`} />
       {s.label}
@@ -221,7 +305,7 @@ function SyncBadge({ status }) {
 
 function SetupNotice() {
   return (
-    <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
       <strong className="font-semibold">Firebase isn&apos;t set up yet.</strong> Paste your
       config into <code className="font-mono text-xs">src/firebase.js</code> to sync counts
       live. Until then, taps only update your session count.
@@ -231,7 +315,7 @@ function SetupNotice() {
 
 function ErrorNotice({ message }) {
   return (
-    <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+    <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
       {message}
     </p>
   );
@@ -272,22 +356,22 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-5 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-5 backdrop-blur-sm dark:bg-black/60">
       <form
         role="dialog"
         aria-modal="true"
         aria-labelledby="name-prompt-title"
         onSubmit={submit}
         onKeyDown={(e) => e.key === "Escape" && canCancel && onCancel()}
-        className="w-full max-w-sm rounded-3xl bg-[#FAF7F2] p-6 shadow-xl"
+        className="w-full max-w-sm rounded-3xl bg-[#FAF7F2] p-6 shadow-xl dark:bg-stone-950"
       >
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600">
+        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600 dark:text-amber-500">
           {canCancel ? "Change name" : "Welcome"}
         </p>
-        <h2 id="name-prompt-title" className="mt-1 text-xl font-semibold text-stone-900">
+        <h2 id="name-prompt-title" className="mt-1 text-xl font-semibold text-stone-900 dark:text-stone-50">
           {canCancel ? "Who's chanting?" : "Enter your name to begin"}
         </h2>
-        <p className="mt-2 text-sm text-stone-500">
+        <p className="mt-2 text-sm text-stone-500 dark:text-stone-400">
           Use the same name on any device to continue your count.
         </p>
 
@@ -309,10 +393,10 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
           disabled={saving}
           aria-invalid={error ? "true" : undefined}
           aria-describedby={error ? "name-error" : undefined}
-          className="mt-5 w-full rounded-full border border-amber-300 bg-white px-4 py-2.5 text-stone-800 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 disabled:opacity-60"
+          className="mt-5 w-full rounded-full border border-amber-300 bg-white px-4 py-2.5 text-stone-800 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 disabled:opacity-60 dark:border-amber-700 dark:bg-stone-800 dark:text-stone-100 dark:placeholder:text-stone-500"
         />
         {error && (
-          <p id="name-error" role="alert" className="mt-2 text-sm text-red-700">
+          <p id="name-error" role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
             {error}
           </p>
         )}
@@ -323,7 +407,7 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
               type="button"
               onClick={onCancel}
               disabled={saving}
-              className="rounded-full px-4 py-2 text-sm font-medium text-stone-500 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="rounded-full px-4 py-2 text-sm font-medium text-stone-500 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:text-stone-400 dark:hover:bg-stone-800"
             >
               Cancel
             </button>
@@ -331,7 +415,7 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
           <button
             type="submit"
             disabled={blank || saving}
-            className="rounded-full bg-amber-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-300"
+            className="rounded-full bg-amber-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-300 dark:focus-visible:ring-offset-stone-900 dark:disabled:bg-stone-700"
           >
             {saving ? "Joining…" : canCancel ? "Save" : "Start chanting"}
           </button>
@@ -344,13 +428,13 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
 function NameBar({ name, onEdit }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <p className="min-w-0 truncate text-sm text-stone-500">
-        Chanting as <span className="font-semibold text-stone-800">{name}</span>
+      <p className="min-w-0 truncate text-sm text-stone-500 dark:text-stone-400">
+        Chanting as <span className="font-semibold text-stone-800 dark:text-stone-100">{name}</span>
       </p>
       <button
         type="button"
         onClick={onEdit}
-        className="shrink-0 rounded-full border border-amber-200 px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        className="shrink-0 rounded-full border border-amber-200 px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-amber-800/60 dark:text-amber-400 dark:hover:bg-amber-900/30"
       >
         Edit Name
       </button>
@@ -363,13 +447,13 @@ function UniversalCount({ value }) {
     <section aria-labelledby="universal-label" className="text-center">
       <h2
         id="universal-label"
-        className="text-sm font-medium uppercase tracking-widest text-stone-500"
+        className="text-sm font-medium uppercase tracking-widest text-stone-500 dark:text-stone-400"
       >
         Universal Jaap Count
       </h2>
       <p
         aria-live="polite"
-        className="mt-2 text-6xl font-bold tabular-nums tracking-tight text-stone-900 sm:text-7xl"
+        className="mt-2 text-6xl font-bold tabular-nums tracking-tight text-stone-900 sm:text-7xl dark:text-stone-50"
       >
         {formatCount(value)}
       </p>
@@ -381,12 +465,12 @@ function SessionCount({ value }) {
   return (
     <section
       aria-labelledby="session-label"
-      className="flex items-center justify-between rounded-2xl border border-amber-200/70 bg-[#FAF7F2] px-5 py-4"
+      className="flex items-center justify-between rounded-2xl border border-amber-200/70 bg-[#FAF7F2] px-5 py-4 dark:border-stone-800 dark:bg-stone-950"
     >
-      <h2 id="session-label" className="text-sm font-medium text-stone-600">
+      <h2 id="session-label" className="text-sm font-medium text-stone-600 dark:text-stone-300">
         Your Session Count
       </h2>
-      <p className="text-2xl font-semibold tabular-nums text-amber-700">
+      <p className="text-2xl font-semibold tabular-nums text-amber-700 dark:text-amber-400">
         {formatCount(value)}
       </p>
     </section>
@@ -404,7 +488,7 @@ function JaapButton({ onTap, pulsing }) {
         "text-3xl font-bold tracking-tight",
         "transition-all duration-150 ease-out",
         "hover:bg-amber-700 active:scale-95",
-        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400 focus-visible:ring-offset-4 focus-visible:ring-offset-white",
+        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400 focus-visible:ring-offset-4 focus-visible:ring-offset-white dark:focus-visible:ring-offset-stone-900",
         "touch-manipulation [-webkit-tap-highlight-color:transparent]",
         pulsing ? "scale-95 ring-[14px] ring-amber-400/30" : "scale-100 ring-0 ring-amber-400/0",
       ].join(" ")}
@@ -416,9 +500,9 @@ function JaapButton({ onTap, pulsing }) {
 
 function Hint() {
   return (
-    <p className="text-center text-sm text-stone-500">
+    <p className="text-center text-sm text-stone-500 dark:text-stone-400">
       Tap the button or press{" "}
-      <kbd className="rounded-md border border-stone-300 bg-white px-1.5 py-0.5 font-mono text-xs text-stone-700 shadow-sm">
+      <kbd className="rounded-md border border-stone-300 bg-white px-1.5 py-0.5 font-mono text-xs text-stone-700 shadow-sm dark:border-stone-600 dark:bg-stone-800 dark:text-stone-300">
         Space
       </kbd>
     </p>
@@ -432,6 +516,7 @@ function Hint() {
 export default function App() {
   const { displayName, nameKey, setIdentity } = useIdentity();
   const live = useLiveData();
+  const { theme, toggleTheme } = useTheme();
   const acceptTap = useTapGate();
   const [pulsing, triggerPulse] = usePulse();
   const [sessionCount, setSessionCount] = useState(0);
@@ -490,17 +575,17 @@ export default function App() {
   const errorMessage = writeError || live.error;
 
   return (
-    <div className="min-h-dvh bg-[#FAF7F2] text-stone-800 antialiased">
+    <div className="min-h-dvh bg-[#FAF7F2] text-stone-800 antialiased dark:bg-stone-950 dark:text-stone-100">
       <main
         inert={promptOpen}
         className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 py-10"
       >
-        <Header status={syncStatus} />
+        <Header status={syncStatus} theme={theme} onToggleTheme={toggleTheme} />
 
         {!db && <SetupNotice />}
         {errorMessage && <ErrorNotice message={errorMessage} />}
 
-        <div className="flex flex-col gap-8 rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm">
+        <div className="flex flex-col gap-8 rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900/70">
           {hasName && <NameBar name={displayName} onEdit={() => setIsEditingName(true)} />}
           <UniversalCount value={live.globalCount} />
           <JaapButton onTap={handleManualTap} pulsing={pulsing} />

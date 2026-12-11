@@ -166,18 +166,18 @@ export default function AudioPlayer({ onLoopComplete }) {
   return (
     <section
       aria-labelledby="audio-heading"
-      className="flex flex-col gap-4 rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm"
+      className="flex flex-col gap-4 rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900/70"
     >
       <div className="flex items-center justify-between gap-3">
         <h2
           id="audio-heading"
-          className="text-sm font-semibold uppercase tracking-widest text-stone-500"
+          className="text-sm font-semibold uppercase tracking-widest text-stone-500 dark:text-stone-400"
         >
           Chant Audio
         </h2>
         <span
           aria-live="polite"
-          className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-amber-800"
+          className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
         >
           {loopsCompleted} {loopsCompleted === 1 ? "loop" : "loops"}
         </span>
@@ -207,18 +207,18 @@ export default function AudioPlayer({ onLoopComplete }) {
         />
         <label
           htmlFor="audio-file"
-          className="shrink-0 cursor-pointer rounded-full border border-amber-200 px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400"
+          className="shrink-0 cursor-pointer rounded-full border border-amber-200 px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400 dark:border-amber-800/60 dark:text-amber-400 dark:hover:bg-amber-900/30"
         >
           {hasAudio ? "Change file" : "Choose audio file"}
         </label>
-        <p className="min-w-0 flex-1 truncate text-sm text-stone-500" title={fileName}>
+        <p className="min-w-0 flex-1 truncate text-sm text-stone-500 dark:text-stone-400" title={fileName}>
           {fileName || "No audio loaded"}
         </p>
         {DEFAULT_AUDIO_URL && src !== DEFAULT_AUDIO_URL && (
           <button
             type="button"
             onClick={resetToDefault}
-            className="shrink-0 text-sm font-medium text-amber-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="shrink-0 text-sm font-medium text-amber-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:text-amber-400"
           >
             Use default
           </button>
@@ -232,7 +232,7 @@ export default function AudioPlayer({ onLoopComplete }) {
           onClick={togglePlay}
           disabled={!hasAudio}
           aria-label={isPlaying ? "Pause" : "Play"}
-          className="flex size-12 shrink-0 items-center justify-center rounded-full bg-amber-600 text-white shadow-md shadow-amber-600/25 transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:shadow-none"
+          className="flex size-12 shrink-0 items-center justify-center rounded-full bg-amber-600 text-white shadow-md shadow-amber-600/25 transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:shadow-none dark:disabled:bg-stone-700"
         >
           {isPlaying ? <PauseIcon /> : <PlayIcon />}
         </button>
@@ -244,14 +244,14 @@ export default function AudioPlayer({ onLoopComplete }) {
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(currentTime)}
-            className="h-2 w-full overflow-hidden rounded-full bg-amber-100"
+            className="h-2 w-full overflow-hidden rounded-full bg-amber-100 dark:bg-amber-900/40"
           >
             <div
               className="h-full rounded-full bg-amber-600"
               style={{ width: `${progress * 100}%` }}
             />
           </div>
-          <div className="flex justify-between text-xs tabular-nums text-stone-500">
+          <div className="flex justify-between text-xs tabular-nums text-stone-500 dark:text-stone-400">
             <span>{formatTime(currentTime)}</span>
             <span>{formatTime(duration)}</span>
           </div>
@@ -261,7 +261,7 @@ export default function AudioPlayer({ onLoopComplete }) {
       <LoopSwitch checked={loopOn} onChange={setLoopOn} />
 
       {error && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
           {error}
         </p>
       )}
@@ -272,7 +272,7 @@ export default function AudioPlayer({ onLoopComplete }) {
 function LoopSwitch({ checked, onChange }) {
   return (
     <div className="flex items-center justify-between">
-      <span id="loop-label" className="text-sm text-stone-600">
+      <span id="loop-label" className="text-sm text-stone-600 dark:text-stone-300">
         Loop &amp; auto-count
       </span>
       <button
@@ -283,13 +283,13 @@ function LoopSwitch({ checked, onChange }) {
         onClick={() => onChange(!checked)}
         className={[
           "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2",
-          checked ? "bg-amber-600" : "bg-stone-300",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-stone-900",
+          checked ? "bg-amber-600" : "bg-stone-300 dark:bg-stone-600",
         ].join(" ")}
       >
         <span
           className={[
-            "inline-block size-5 rounded-full bg-white shadow transition-transform",
+            "inline-block size-5 rounded-full bg-white shadow transition-transform dark:bg-stone-800",
             checked ? "translate-x-5.5" : "translate-x-0.5",
           ].join(" ")}
         />

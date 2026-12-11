@@ -33,18 +33,18 @@ export default function Leaderboard({ users, currentNameKey, loading = false }) 
   return (
     <section
       aria-labelledby="leaderboard-heading"
-      className="rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm"
+      className="rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900/70"
     >
       <h2
         id="leaderboard-heading"
-        className="text-sm font-semibold uppercase tracking-widest text-stone-500"
+        className="text-sm font-semibold uppercase tracking-widest text-stone-500 dark:text-stone-400"
       >
         Leaderboard
       </h2>
 
       <table className="mt-3 w-full table-fixed text-left">
         <thead>
-          <tr className="text-xs uppercase tracking-wider text-stone-400">
+          <tr className="text-xs uppercase tracking-wider text-stone-400 dark:text-stone-500">
             <th scope="col" className="w-14 py-2 pl-3 font-medium">
               Rank
             </th>
@@ -62,7 +62,7 @@ export default function Leaderboard({ users, currentNameKey, loading = false }) 
           ))}
           {ranked.length === 0 && (
             <tr>
-              <td colSpan={3} className="py-6 text-center text-sm text-stone-400">
+              <td colSpan={3} className="py-6 text-center text-sm text-stone-400 dark:text-stone-500">
                 {loading ? "Loading leaderboard…" : "No chanters yet. Be the first!"}
               </td>
             </tr>
@@ -81,14 +81,14 @@ function LeaderboardRow({ rank, entry }) {
       aria-current={isCurrentUser ? "true" : undefined}
       className={
         isCurrentUser
-          ? "bg-amber-100/70 font-semibold text-stone-900"
-          : "text-stone-700"
+          ? "bg-amber-100/70 font-semibold text-stone-900 dark:bg-amber-900/30 dark:text-stone-50"
+          : "text-stone-700 dark:text-stone-300"
       }
     >
       <td
         className={[
           "rounded-l-xl py-2.5 pl-3 tabular-nums",
-          isCurrentUser ? "text-amber-700" : "text-stone-400",
+          isCurrentUser ? "text-amber-700 dark:text-amber-400" : "text-stone-400 dark:text-stone-500",
         ].join(" ")}
       >
         {rank}

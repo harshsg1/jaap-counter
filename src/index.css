@@ -1,1 +1,12 @@
 @import "tailwindcss";
+
+/* Dark mode follows a `.dark` class on <html> (set before first paint in
+   index.html, and by the theme switch). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
