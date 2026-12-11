@@ -47,7 +47,7 @@ function createDb() {
   if (USE_EMULATOR) {
     const app = initializeApp({
       projectId: "demo-jaap-counter",
-      databaseURL: `http://${EMULATOR_HOST}:${EMULATOR_PORT}?ns=demo-jaap-counter`,
+      databaseURL: `http://${EMULATOR_HOST}:${EMULATOR_PORT}?ns=demo-jaap-counter-default-rtdb`,
     });
     const database = getDatabase(app);
     connectDatabaseEmulator(database, EMULATOR_HOST, EMULATOR_PORT);
@@ -75,30 +75,40 @@ export const toNameKey = (displayName) =>
 export const isUsableNameKey = (nameKey) => /[a-z0-9]/.test(nameKey);
 
 /**
- * Attach to /users/{nameKey}: resumes an existing record, or creates
- * { name, count: 0, updatedAt } if none exists. Runs as a transaction so two
- * devices claiming the same new name at once can't overwrite each other.
+ * Attach to /users/{nameKey}: resumes an existing record (refreshing its name
+ * and affiliation), or creates { name, affiliation, count: 0, updatedAt } if
+ * none exists. Creation runs as a transaction so two devices claiming the
+ * same new name at once can't overwrite each other.
  * Resolves to the record's current count.
  */
-export async function claimUser(nameKey, displayName) {
+export async function claimUser(nameKey, displayName, affiliation) {
   const userRef = ref(db, `${PATHS.users}/${nameKey}`);
   const result = await runTransaction(userRef, (current) => {
-    if (current !== null) return; // exists → abort, keep it as-is
-    return { name: displayName, count: 0, updatedAt: serverTimestamp() };
+    if (current !== null) return; // exists → abort, keep its count as-is
+    return { name: displayName, affiliation, count: 0, updatedAt: serverTimestamp() };
   });
+  if (!result.committed) {
+    await update(userRef, { name: displayName, affiliation, updatedAt: serverTimestamp() });
+  }
   return result.snapshot.val()?.count ?? 0;
 }
 
+/** Most jaaps one write may add (10 malas). Must match database.rules.json. */
+export const MAX_JAAPS_PER_WRITE = 1080;
+
 /**
- * +1 Jaap as one atomic multi-path write. `increment()` is applied on the
- * server, so simultaneous taps from many users all land.
+ * Add `amount` jaaps (default 1) as one atomic multi-path write. `increment()`
+ * is applied on the server, so simultaneous writes from many users all land.
  */
-export function addJaapToDb(nameKey, displayName) {
+export function addJaapToDb(nameKey, displayName, affiliation, amount = 1) {
   const userPath = `${PATHS.users}/${nameKey}`;
   return update(ref(db), {
-    [PATHS.globalCount]: increment(1),
-    [`${userPath}/count`]: increment(1),
+    [PATHS.globalCount]: increment(amount),
+    // Lets the rules check this user's count rose by the same amount.
+    lastJaapBy: nameKey,
+    [`${userPath}/count`]: increment(amount),
     [`${userPath}/name`]: displayName,
+    [`${userPath}/affiliation`]: affiliation,
     [`${userPath}/updatedAt`]: serverTimestamp(),
   });
 }

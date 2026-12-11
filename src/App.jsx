@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AudioPlayer from "./components/AudioPlayer.jsx";
+import JaapWheel from "./components/JaapWheel.jsx";
 import Leaderboard from "./components/Leaderboard.jsx";
 import {
   PATHS,
+  MAX_JAAPS_PER_WRITE,
   addJaapToDb,
   claimUser,
   cleanName,
@@ -19,14 +21,22 @@ import {
 const TAP_COOLDOWN_MS = 200;
 const PULSE_MS = 160;
 const CLAIM_TIMEOUT_MS = 10_000;
-const MAX_NAME_LENGTH = 32;
+const MAX_NAME_PART_LENGTH = 24;
+const MAX_AFFILIATION_LENGTH = 40;
+
+const AFFILIATIONS = ["SFU", "UBC", "KPU", "Cap U", "Douglas", "U Vic"];
+const OTHER_AFFILIATION = "Other";
 
 const STORAGE_KEYS = {
+  firstName: "jaap.firstName",
+  lastName: "jaap.lastName",
+  affiliation: "jaap.affiliation",
   displayName: "jaap.displayName",
   nameKey: "jaap.nameKey",
 };
 
-const JAAP_SOURCE = { manual: "manual", audio: "audio" };
+// manual = Spacebar (double-press cooldown); the others are deliberate.
+const JAAP_SOURCE = { manual: "manual", wheel: "wheel", audio: "audio", bulk: "bulk" };
 
 const formatCount = (n) => n.toLocaleString();
 
@@ -57,15 +67,32 @@ const storage = {
   },
 };
 
-/** Name + key saved in this browser, or nulls if the user hasn't chosen yet. */
+/** "First Last" (or just "First"), trimmed and single-spaced. */
+const toDisplayName = (firstName, lastName) => cleanName(`${firstName} ${lastName}`);
+
+/**
+ * Profile saved in this browser. `complete` is false until first name and
+ * affiliation have been given; older versions saved only a display name, so
+ * that is split into first/last to prefill the prompt.
+ */
 function readStoredIdentity() {
-  const displayName = storage.get(STORAGE_KEYS.displayName);
-  const nameKey = storage.get(STORAGE_KEYS.nameKey);
-  // Both must be present and agree; older versions saved only a default name.
-  if (displayName && nameKey && toNameKey(displayName) === nameKey) {
-    return { displayName, nameKey };
+  const displayName = storage.get(STORAGE_KEYS.displayName) ?? "";
+  const nameKey = storage.get(STORAGE_KEYS.nameKey) ?? "";
+  let firstName = storage.get(STORAGE_KEYS.firstName);
+  let lastName = storage.get(STORAGE_KEYS.lastName) ?? "";
+  const affiliation = storage.get(STORAGE_KEYS.affiliation) ?? "";
+
+  if (firstName === null) {
+    const [first = "", ...rest] = displayName.split(" ");
+    firstName = first;
+    lastName = rest.join(" ");
   }
-  return { displayName: null, nameKey: null };
+
+  const complete =
+    Boolean(firstName && affiliation && nameKey) &&
+    toNameKey(toDisplayName(firstName, lastName)) === nameKey;
+
+  return { firstName, lastName, affiliation, displayName, nameKey: complete ? nameKey : null, complete };
 }
 
 /* ------------------------------------------------------------------ */
@@ -75,10 +102,11 @@ function readStoredIdentity() {
 function useIdentity() {
   const [identity, setIdentityState] = useState(readStoredIdentity);
 
-  const setIdentity = useCallback((displayName, nameKey) => {
-    storage.set(STORAGE_KEYS.displayName, displayName);
-    storage.set(STORAGE_KEYS.nameKey, nameKey);
-    setIdentityState({ displayName, nameKey });
+  const setIdentity = useCallback((profile) => {
+    for (const field of ["firstName", "lastName", "affiliation", "displayName", "nameKey"]) {
+      storage.set(STORAGE_KEYS[field], profile[field]);
+    }
+    setIdentityState({ ...profile, complete: true });
   }, []);
 
   return { ...identity, setIdentity };
@@ -185,7 +213,7 @@ function usePulse(durationMs = PULSE_MS) {
 }
 
 const THEME_STORAGE_KEY = "jaap.theme";
-const THEME_COLORS = { light: "#FAF7F2", dark: "#0c0a09" };
+const THEME_COLORS = { light: "#FAF7F2", dark: "#22170f" };
 const darkQuery = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 /**
@@ -230,6 +258,9 @@ function useTheme() {
 function Header({ status, theme, onToggleTheme }) {
   return (
     <header className="relative flex flex-col items-center gap-2 text-center">
+      <div className="absolute left-0 top-0">
+        <SsaLogo className="size-10" />
+      </div>
       <div className="absolute right-0 top-0">
         <ThemeSwitch theme={theme} onToggle={onToggleTheme} />
       </div>
@@ -321,34 +352,58 @@ function ErrorNotice({ message }) {
   );
 }
 
+const FIELD =
+  "w-full rounded-xl border border-amber-300 bg-white px-3.5 py-2.5 text-stone-800 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 disabled:opacity-60 dark:border-amber-700 dark:bg-stone-800 dark:text-stone-100 dark:placeholder:text-stone-500";
+const LABEL = "mb-1.5 block text-sm font-medium text-stone-700 dark:text-stone-300";
+
+/** Split a saved affiliation into the dropdown choice + "Other" text. */
+function affiliationFields(saved) {
+  if (!saved) return { choice: "", other: "" };
+  // Case-insensitive, so older spellings (e.g. "CAP U") map to today's list.
+  const listed = AFFILIATIONS.find((a) => a.toLowerCase() === saved.toLowerCase());
+  if (listed) return { choice: listed, other: "" };
+  return { choice: OTHER_AFFILIATION, other: saved };
+}
+
 /**
- * Modal asking for a name. Used on first visit (can't be dismissed) and by
- * "Edit Name" (can be cancelled). `onSubmit` may throw; its message is shown.
+ * Modal asking for first name (required), last name (optional) and
+ * organization (required; "Other" asks for the name). Used on first visit
+ * (can't be dismissed) and by "Edit" (can be cancelled). `onSubmit` may
+ * throw; its message is shown.
  */
-function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
-  const [draft, setDraft] = useState(initialName);
+function NamePrompt({ initial, canCancel, onSubmit, onCancel }) {
+  const [firstName, setFirstName] = useState(initial.firstName ?? "");
+  const [lastName, setLastName] = useState(initial.lastName ?? "");
+  const [choice, setChoice] = useState(() => affiliationFields(initial.affiliation).choice);
+  const [other, setOther] = useState(() => affiliationFields(initial.affiliation).other);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const inputRef = useRef(null);
+  const firstRef = useRef(null);
+  const otherRef = useRef(null);
 
   useEffect(() => {
-    inputRef.current?.select();
+    firstRef.current?.select();
   }, []);
 
-  const name = cleanName(draft);
-  const blank = name === "";
+  const isOther = choice === OTHER_AFFILIATION;
+  const affiliation = isOther ? cleanName(other) : choice;
+  const ready = cleanName(firstName) !== "" && affiliation !== "";
+
+  const clearError = () => setError("");
 
   const submit = async (e) => {
     e.preventDefault();
-    if (blank || saving) return;
-    if (!isUsableNameKey(toNameKey(name))) {
-      setError("Please include at least one English letter or number (a–z, 0–9).");
+    if (!ready || saving) return;
+    const first = cleanName(firstName);
+    const last = cleanName(lastName);
+    if (!isUsableNameKey(toNameKey(toDisplayName(first, last)))) {
+      setError("Please include at least one English letter or number (a–z, 0–9) in your name.");
       return;
     }
     setSaving(true);
     setError("");
     try {
-      await onSubmit(name);
+      await onSubmit({ firstName: first, lastName: last, affiliation });
     } catch (err) {
       setError(err?.message || "Something went wrong. Please try again.");
       setSaving(false);
@@ -356,7 +411,7 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-5 backdrop-blur-sm dark:bg-black/60">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-900/40 p-5 backdrop-blur-sm dark:bg-black/60">
       <form
         role="dialog"
         aria-modal="true"
@@ -366,42 +421,119 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
         className="w-full max-w-sm rounded-3xl bg-[#FAF7F2] p-6 shadow-xl dark:bg-stone-950"
       >
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600 dark:text-amber-500">
-          {canCancel ? "Change name" : "Welcome"}
+          {canCancel ? "Edit details" : "Welcome"}
         </p>
         <h2 id="name-prompt-title" className="mt-1 text-xl font-semibold text-stone-900 dark:text-stone-50">
-          {canCancel ? "Who's chanting?" : "Enter your name to begin"}
+          {canCancel ? "Who's doing jaap?" : "Tell us who's doing jaap"}
         </h2>
         <p className="mt-2 text-sm text-stone-500 dark:text-stone-400">
           Use the same name on any device to continue your count.
         </p>
 
-        <label htmlFor="name-input" className="sr-only">
-          Your name
-        </label>
-        <input
-          ref={inputRef}
-          id="name-input"
-          value={draft}
-          maxLength={MAX_NAME_LENGTH}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setError("");
-          }}
-          placeholder="Your name"
-          autoComplete="nickname"
-          autoFocus
-          disabled={saving}
-          aria-invalid={error ? "true" : undefined}
-          aria-describedby={error ? "name-error" : undefined}
-          className="mt-5 w-full rounded-full border border-amber-300 bg-white px-4 py-2.5 text-stone-800 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 disabled:opacity-60 dark:border-amber-700 dark:bg-stone-800 dark:text-stone-100 dark:placeholder:text-stone-500"
-        />
+        <div className="mt-5 flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="first-name" className={LABEL}>
+                First name <span className="text-amber-600 dark:text-amber-500" aria-hidden="true">*</span>
+              </label>
+              <input
+                ref={firstRef}
+                id="first-name"
+                value={firstName}
+                maxLength={MAX_NAME_PART_LENGTH}
+                onChange={(e) => {
+                  setFirstName(e.target.value);
+                  clearError();
+                }}
+                required
+                autoComplete="given-name"
+                autoFocus
+                disabled={saving}
+                className={FIELD}
+              />
+            </div>
+            <div>
+              <label htmlFor="last-name" className={LABEL}>
+                Last name <span className="font-normal text-stone-400 dark:text-stone-500">(optional)</span>
+              </label>
+              <input
+                id="last-name"
+                value={lastName}
+                maxLength={MAX_NAME_PART_LENGTH}
+                onChange={(e) => {
+                  setLastName(e.target.value);
+                  clearError();
+                }}
+                autoComplete="family-name"
+                disabled={saving}
+                className={FIELD}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="affiliation" className={LABEL}>
+              Organization <span className="text-amber-600 dark:text-amber-500" aria-hidden="true">*</span>
+            </label>
+            <div className="relative">
+              <select
+                id="affiliation"
+                value={choice}
+                onChange={(e) => {
+                  setChoice(e.target.value);
+                  clearError();
+                  if (e.target.value === OTHER_AFFILIATION) {
+                    requestAnimationFrame(() => otherRef.current?.focus());
+                  }
+                }}
+                required
+                disabled={saving}
+                className={`${FIELD} appearance-none pr-10 ${choice ? "" : "text-stone-400 dark:text-stone-500"}`}
+              >
+                <option value="" disabled>
+                  Select your organization
+                </option>
+                {AFFILIATIONS.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+                <option value={OTHER_AFFILIATION}>Other</option>
+              </select>
+              <ChevronIcon />
+            </div>
+          </div>
+
+          {isOther && (
+            <div>
+              <label htmlFor="affiliation-other" className={LABEL}>
+                Your organization <span className="text-amber-600 dark:text-amber-500" aria-hidden="true">*</span>
+              </label>
+              <input
+                ref={otherRef}
+                id="affiliation-other"
+                value={other}
+                maxLength={MAX_AFFILIATION_LENGTH}
+                onChange={(e) => {
+                  setOther(e.target.value);
+                  clearError();
+                }}
+                required
+                placeholder="e.g. your school, gurdwara or group"
+                disabled={saving}
+                className={FIELD}
+              />
+            </div>
+          )}
+        </div>
+
         {error && (
-          <p id="name-error" role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
             {error}
           </p>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-6 flex justify-end gap-2">
           {canCancel && (
             <button
               type="button"
@@ -414,10 +546,10 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
           )}
           <button
             type="submit"
-            disabled={blank || saving}
+            disabled={!ready || saving}
             className="rounded-full bg-amber-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-300 dark:focus-visible:ring-offset-stone-900 dark:disabled:bg-stone-700"
           >
-            {saving ? "Joining…" : canCancel ? "Save" : "Start chanting"}
+            {saving ? "Joining…" : canCancel ? "Save" : "Start jaap"}
           </button>
         </div>
       </form>
@@ -425,18 +557,40 @@ function NamePrompt({ initialName, canCancel, onSubmit, onCancel }) {
   );
 }
 
-function NameBar({ name, onEdit }) {
+function ChevronIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      aria-hidden="true"
+      className="pointer-events-none absolute right-3 top-1/2 size-5 -translate-y-1/2 text-amber-600 dark:text-amber-500"
+    >
+      <path
+        fillRule="evenodd"
+        d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
+function NameBar({ name, affiliation, onEdit }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <p className="min-w-0 truncate text-sm text-stone-500 dark:text-stone-400">
-        Chanting as <span className="font-semibold text-stone-800 dark:text-stone-100">{name}</span>
+        Doing jaap as <span className="font-semibold text-stone-800 dark:text-stone-100">{name}</span>
+        {affiliation && (
+          <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+            {affiliation}
+          </span>
+        )}
       </p>
       <button
         type="button"
         onClick={onEdit}
         className="shrink-0 rounded-full border border-amber-200 px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-amber-800/60 dark:text-amber-400 dark:hover:bg-amber-900/30"
       >
-        Edit Name
+        Edit
       </button>
     </div>
   );
@@ -477,32 +631,83 @@ function SessionCount({ value }) {
   );
 }
 
-function JaapButton({ onTap, pulsing }) {
+/** Add several jaaps at once (e.g. a mala of 108 done offline). */
+function BulkAdd({ onAdd }) {
+  const [value, setValue] = useState("");
+  const [message, setMessage] = useState(null); // { ok: boolean, text: string }
+  const timerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const flash = (ok, text) => {
+    clearTimeout(timerRef.current);
+    setMessage({ ok, text });
+    timerRef.current = setTimeout(() => setMessage(null), 3000);
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    const amount = Number(value);
+    if (!Number.isInteger(amount) || amount < 1 || amount > MAX_JAAPS_PER_WRITE) {
+      flash(false, `Enter a whole number from 1 to ${MAX_JAAPS_PER_WRITE.toLocaleString()}.`);
+      return;
+    }
+    onAdd(amount);
+    setValue("");
+    flash(true, `Added ${amount.toLocaleString()} jaap${amount === 1 ? "" : "s"}.`);
+  };
+
   return (
-    <button
-      type="button"
-      onClick={onTap}
-      className={[
-        "relative mx-auto flex size-48 select-none items-center justify-center rounded-full",
-        "bg-amber-600 text-white shadow-lg shadow-amber-600/30",
-        "text-3xl font-bold tracking-tight",
-        "transition-all duration-150 ease-out",
-        "hover:bg-amber-700 active:scale-95",
-        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400 focus-visible:ring-offset-4 focus-visible:ring-offset-white dark:focus-visible:ring-offset-stone-900",
-        "touch-manipulation [-webkit-tap-highlight-color:transparent]",
-        pulsing ? "scale-95 ring-[14px] ring-amber-400/30" : "scale-100 ring-0 ring-amber-400/0",
-      ].join(" ")}
-    >
-      +1 Jaap
-    </button>
+    <form onSubmit={submit} className="flex flex-col gap-2">
+      <label htmlFor="bulk-jaaps" className="text-sm font-medium text-stone-600 dark:text-stone-300">
+        Add multiple jaaps
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="bulk-jaaps"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={MAX_JAAPS_PER_WRITE}
+          step={1}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="e.g. 108"
+          className="min-w-0 flex-1 rounded-full border border-amber-300 bg-white px-4 py-2 tabular-nums text-stone-800 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-stone-800 dark:text-stone-100 dark:placeholder:text-stone-500"
+        />
+        <button
+          type="submit"
+          disabled={value === ""}
+          className="shrink-0 rounded-full bg-amber-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-300 dark:focus-visible:ring-offset-stone-900 dark:disabled:bg-stone-700"
+        >
+          Add
+        </button>
+      </div>
+      <p
+        aria-live="polite"
+        className={`min-h-5 text-sm ${message?.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}
+      >
+        {message?.text}
+      </p>
+    </form>
   );
+}
+
+const LOGO_URL = `${import.meta.env.BASE_URL}icon-192.png`;
+
+/** SFU SSA logo (black art in a white circle), same in both themes. */
+function SsaLogo({ className = "" }) {
+  return <img src={LOGO_URL} alt="SFU SSA logo" width={192} height={192} className={className} />;
 }
 
 function Footer() {
   return (
-    <footer className="mt-auto pt-4 text-center text-xs text-stone-400 dark:text-stone-500">
-      Brought to you by{" "}
-      <span className="font-semibold text-amber-700 dark:text-amber-400">SFU SSA</span>
+    <footer className="mt-auto flex flex-col items-center gap-2 pt-4 text-center text-xs text-stone-400 dark:text-stone-500">
+      <SsaLogo className="size-12" />
+      <p>
+        Brought to you by{" "}
+        <span className="font-semibold text-amber-700 dark:text-amber-400">SFU SSA</span>
+      </p>
     </footer>
   );
 }
@@ -510,7 +715,7 @@ function Footer() {
 function Hint() {
   return (
     <p className="text-center text-sm text-stone-500 dark:text-stone-400">
-      Tap the button or press{" "}
+      Or press{" "}
       <kbd className="rounded-md border border-stone-300 bg-white px-1.5 py-0.5 font-mono text-xs text-stone-700 shadow-sm dark:border-stone-600 dark:bg-stone-800 dark:text-stone-300">
         Space
       </kbd>
@@ -523,7 +728,8 @@ function Hint() {
 /* ------------------------------------------------------------------ */
 
 export default function App() {
-  const { displayName, nameKey, setIdentity } = useIdentity();
+  const identity = useIdentity();
+  const { displayName, nameKey, affiliation, setIdentity } = identity;
   const live = useLiveData();
   const { theme, toggleTheme } = useTheme();
   const acceptTap = useTapGate();
@@ -536,23 +742,23 @@ export default function App() {
   const promptOpen = !hasName || isEditingName;
 
   // Latest identity for callbacks without re-creating them on every change.
-  const identityRef = useRef({ displayName, nameKey });
+  const identityRef = useRef({ displayName, nameKey, affiliation });
   useEffect(() => {
-    identityRef.current = { displayName, nameKey };
-  }, [displayName, nameKey]);
+    identityRef.current = { displayName, nameKey, affiliation };
+  }, [displayName, nameKey, affiliation]);
 
-  // The one "+1 Jaap" handler: button, Spacebar and audio loops all land here.
+  // The one jaap handler: wheel, Spacebar, audio loops and bulk adds all land here.
   const addJaap = useCallback(
-    (source) => {
-      const { displayName: name, nameKey: key } = identityRef.current;
+    (source, amount = 1) => {
+      const { displayName: name, nameKey: key, affiliation: group } = identityRef.current;
       if (!key) return; // no name yet → nothing to credit
       if (!acceptTap(source)) return;
 
       triggerPulse();
-      setSessionCount((c) => c + 1);
+      setSessionCount((c) => c + amount);
 
       if (db) {
-        addJaapToDb(key, name).catch((err) =>
+        addJaapToDb(key, name, group, amount).catch((err) =>
           setWriteError(`Couldn't save your jaap: ${err?.message || "unknown error"}`),
         );
       }
@@ -561,21 +767,24 @@ export default function App() {
   );
 
   const handleManualTap = useCallback(() => addJaap(JAAP_SOURCE.manual), [addJaap]);
+  const handleWheelTurn = useCallback(() => addJaap(JAAP_SOURCE.wheel), [addJaap]);
+  const handleBulkAdd = useCallback((amount) => addJaap(JAAP_SOURCE.bulk, amount), [addJaap]);
   const handleLoopComplete = useCallback(() => addJaap(JAAP_SOURCE.audio), [addJaap]);
 
   useSpacebar(handleManualTap, !promptOpen);
 
-  const handleNameSubmit = async (name) => {
+  const handleNameSubmit = async ({ firstName, lastName, affiliation: group }) => {
+    const name = toDisplayName(firstName, lastName);
     const key = toNameKey(name);
     if (db) {
       await withTimeout(
-        claimUser(key, name),
+        claimUser(key, name, group),
         CLAIM_TIMEOUT_MS,
         "Couldn't reach the database. Check your Firebase config and rules.",
       );
     }
     if (key !== nameKey) setSessionCount(0); // new identity = new session
-    setIdentity(name, key);
+    setIdentity({ firstName, lastName, affiliation: group, displayName: name, nameKey: key });
     setIsEditingName(false);
     setWriteError("");
   };
@@ -595,11 +804,14 @@ export default function App() {
         {errorMessage && <ErrorNotice message={errorMessage} />}
 
         <div className="flex flex-col gap-8 rounded-3xl border border-amber-200/70 bg-white/70 p-5 shadow-sm dark:border-stone-800 dark:bg-stone-900/70">
-          {hasName && <NameBar name={displayName} onEdit={() => setIsEditingName(true)} />}
+          {hasName && (
+            <NameBar name={displayName} affiliation={affiliation} onEdit={() => setIsEditingName(true)} />
+          )}
           <UniversalCount value={live.globalCount} />
-          <JaapButton onTap={handleManualTap} pulsing={pulsing} />
-          <SessionCount value={sessionCount} />
+          <JaapWheel onComplete={handleWheelTurn} pulsing={pulsing} />
           <Hint />
+          <SessionCount value={sessionCount} />
+          <BulkAdd onAdd={handleBulkAdd} />
         </div>
 
         <AudioPlayer onLoopComplete={handleLoopComplete} />
@@ -615,7 +827,7 @@ export default function App() {
 
       {promptOpen && (
         <NamePrompt
-          initialName={displayName ?? ""}
+          initial={identity}
           canCancel={hasName}
           onSubmit={handleNameSubmit}
           onCancel={() => setIsEditingName(false)}

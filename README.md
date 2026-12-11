@@ -1,6 +1,6 @@
 # Collaborative Jaap Counter
 
-A shared jaap counter. Everyone's taps, and each full loop of the chant audio,
+A shared jaap counter. Everyone's taps, and each full loop of the jaap audio,
 add to one live Universal count and leaderboard, synced with Firebase
 Realtime Database.
 

@@ -15,7 +15,7 @@ const formatTime = (seconds) => {
 };
 
 /**
- * Plays a chant clip and calls `onLoopComplete` once for every full
+ * Plays a jaap audio clip and calls `onLoopComplete` once for every full
  * play-through.
  *
  * How loops are counted: the element's native `loop` is never used, because a
@@ -173,7 +173,7 @@ export default function AudioPlayer({ onLoopComplete }) {
           id="audio-heading"
           className="text-sm font-semibold uppercase tracking-widest text-stone-500 dark:text-stone-400"
         >
-          Chant Audio
+          Jaap Audio
         </h2>
         <span
           aria-live="polite"

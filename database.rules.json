@@ -6,7 +6,12 @@
     "globalCount": {
       ".read": true,
       ".write": "newData.exists()",
-      ".validate": "newData.isNumber() && newData.val() === (data.exists() ? data.val() : 0) + 1"
+      ".validate": "newData.isNumber() && newData.val() > (data.exists() ? data.val() : 0) && newData.val() <= (data.exists() ? data.val() : 0) + 1080 && newData.parent().child('lastJaapBy').isString() && newData.val() - (data.exists() ? data.val() : 0) === newData.parent().child('users').child(newData.parent().child('lastJaapBy').val()).child('count').val() - (root.child('users').child(newData.parent().child('lastJaapBy').val()).child('count').exists() ? root.child('users').child(newData.parent().child('lastJaapBy').val()).child('count').val() : 0)"
+    },
+
+    "lastJaapBy": {
+      ".write": "newData.exists()",
+      ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_-]{1,64}$/)"
     },
 
     "users": {
@@ -14,13 +19,16 @@
 
       "$nameKey": {
         ".write": "newData.exists()",
-        ".validate": "$nameKey.matches(/^[a-z0-9_-]{1,32}$/) && newData.hasChildren(['name', 'count'])",
+        ".validate": "$nameKey.matches(/^[a-z0-9_-]{1,64}$/) && newData.hasChildren(['name', 'count'])",
 
         "name": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
+        },
+        "affiliation": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
         },
         "count": {
-          ".validate": "newData.isNumber() && (data.exists() ? (newData.val() === data.val() || newData.val() === data.val() + 1) : (newData.val() === 0 || newData.val() === 1))"
+          ".validate": "newData.isNumber() && (newData.val() === (data.exists() ? data.val() : 0) || (newData.val() > (data.exists() ? data.val() : 0) && newData.val() <= (data.exists() ? data.val() : 0) + 1080 && newData.val() - (data.exists() ? data.val() : 0) === newData.parent().parent().parent().child('globalCount').val() - (root.child('globalCount').exists() ? root.child('globalCount').val() : 0)))"
         },
         "updatedAt": {
           ".validate": "newData.val() === now"

@@ -9,6 +9,7 @@ function rankUsers(users, currentNameKey) {
     .map(([key, u]) => ({
       id: key,
       name: typeof u.name === "string" && u.name ? u.name : key,
+      affiliation: typeof u.affiliation === "string" ? u.affiliation : "",
       count: u.count,
       isCurrentUser: key === currentNameKey,
     }))
@@ -63,7 +64,7 @@ export default function Leaderboard({ users, currentNameKey, loading = false }) 
           {ranked.length === 0 && (
             <tr>
               <td colSpan={3} className="py-6 text-center text-sm text-stone-400 dark:text-stone-500">
-                {loading ? "Loading leaderboard…" : "No chanters yet. Be the first!"}
+                {loading ? "Loading leaderboard…" : "No one has done jaap yet. Be the first!"}
               </td>
             </tr>
           )}
@@ -74,7 +75,7 @@ export default function Leaderboard({ users, currentNameKey, loading = false }) 
 }
 
 function LeaderboardRow({ rank, entry }) {
-  const { name, count, isCurrentUser } = entry;
+  const { name, affiliation, count, isCurrentUser } = entry;
 
   return (
     <tr
@@ -95,9 +96,14 @@ function LeaderboardRow({ rank, entry }) {
       </td>
       <td className="py-2.5 pr-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate" title={name}>
+          <span className="truncate" title={affiliation ? `${name} · ${affiliation}` : name}>
             {name}
           </span>
+          {affiliation && (
+            <span className="shrink-0 text-xs font-normal text-stone-400 dark:text-stone-400">
+              {affiliation}
+            </span>
+          )}
           {isCurrentUser && (
             <span className="shrink-0 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
               You
