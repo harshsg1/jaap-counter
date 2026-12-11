@@ -9,6 +9,42 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 // Ignore pointer jumps bigger than this between two moves (e.g. cutting
 // across the middle), so only a real trip around the ring counts.
 const MAX_STEP_DEG = 60;
+// A light haptic tick every this many degrees while turning (12 per turn).
+const TICK_DEG = 30;
+
+/* ------------------------------------------------------------------ */
+/* Haptics                                                             */
+/* ------------------------------------------------------------------ */
+
+// iPhone Safari has no Vibration API, but since iOS 18 toggling a native
+// <input type="checkbox" switch> plays a system haptic. Keep one hidden.
+let iosSwitchLabel = null;
+function iosHapticTap() {
+  if (typeof document === "undefined") return;
+  if (!iosSwitchLabel) {
+    iosSwitchLabel = document.createElement("label");
+    iosSwitchLabel.setAttribute("aria-hidden", "true");
+    iosSwitchLabel.style.cssText =
+      "position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.setAttribute("switch", "");
+    input.tabIndex = -1;
+    iosSwitchLabel.appendChild(input);
+    document.body.appendChild(iosSwitchLabel);
+  }
+  iosSwitchLabel.click();
+}
+
+/** Light tick while turning, or a firmer pulse when a jaap completes. */
+function haptic(kind) {
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    navigator.vibrate(kind === "complete" ? [30, 40, 30] : 6);
+  } else {
+    iosHapticTap();
+    if (kind === "complete") setTimeout(iosHapticTap, 70);
+  }
+}
 
 /** Pointer angle around the wheel centre: 0° at the top, clockwise. */
 function angleOf(e, el) {
@@ -26,7 +62,7 @@ function angleOf(e, el) {
  */
 export default function JaapWheel({ onComplete, pulsing = false }) {
   const svgRef = useRef(null);
-  const dragRef = useRef(null); // { lastAngle, degrees }
+  const dragRef = useRef(null); // { lastAngle, degrees, lastTick }
   const [degrees, setDegrees] = useState(0); // 0–360 progress of current turn
   const [dragging, setDragging] = useState(false);
 
@@ -37,7 +73,8 @@ export default function JaapWheel({ onComplete, pulsing = false }) {
     } catch {
       /* pointer already gone */
     }
-    dragRef.current = { lastAngle: angleOf(e, svgRef.current), degrees: 0 };
+    dragRef.current = { lastAngle: angleOf(e, svgRef.current), degrees: 0, lastTick: 0 };
+    haptic("tick");
     setDragging(true);
   };
 
@@ -52,11 +89,20 @@ export default function JaapWheel({ onComplete, pulsing = false }) {
     if (Math.abs(step) > MAX_STEP_DEG) return;
 
     drag.degrees = Math.max(0, drag.degrees + step);
+    let completed = false;
     while (drag.degrees >= 360) {
       drag.degrees -= 360;
+      drag.lastTick = 0;
+      completed = true;
       onComplete?.();
-      navigator.vibrate?.(15);
     }
+    const tick = Math.floor(drag.degrees / TICK_DEG);
+    if (completed) {
+      haptic("complete");
+    } else if (tick > drag.lastTick) {
+      haptic("tick"); // only when moving forward past a notch
+    }
+    drag.lastTick = tick;
     setDegrees(drag.degrees);
   };
 
