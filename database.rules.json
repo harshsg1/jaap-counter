@@ -1,0 +1,34 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "globalCount": {
+      ".read": true,
+      ".write": "newData.exists()",
+      ".validate": "newData.isNumber() && newData.val() === (data.exists() ? data.val() : 0) + 1"
+    },
+
+    "users": {
+      ".read": true,
+
+      "$nameKey": {
+        ".write": "newData.exists()",
+        ".validate": "$nameKey.matches(/^[a-z0-9_-]{1,32}$/) && newData.hasChildren(['name', 'count'])",
+
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+        },
+        "count": {
+          ".validate": "newData.isNumber() && (data.exists() ? (newData.val() === data.val() || newData.val() === data.val() + 1) : (newData.val() === 0 || newData.val() === 1))"
+        },
+        "updatedAt": {
+          ".validate": "newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
