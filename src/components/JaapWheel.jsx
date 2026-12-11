@@ -136,7 +136,7 @@ export default function JaapWheel({ onComplete, pulsing = false }) {
           r={RADIUS}
           fill="none"
           strokeWidth="22"
-          className="stroke-amber-100 dark:stroke-amber-900/40"
+          className="stroke-amber-100 dark:stroke-stone-800"
         />
         {/* start marker */}
         <line
